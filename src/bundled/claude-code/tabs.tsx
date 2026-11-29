@@ -162,6 +162,35 @@ const SCOPES = options([
   ["channel", "One session per channel"],
 ]);
 
+function WindowsSetup({
+  setup,
+  checking,
+  disabled,
+}: {
+  setup: ClaudeSetup;
+  checking: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="grid gap-2">
+      <p className="m-0 text-body-sm text-subtle">
+        Install Claude Code on Windows and make sure <code>claude.exe</code> is
+        on PATH. In PowerShell, run <code>claude auth login</code> and sign in
+        with your Claude account. If you just installed Claude, fully quit and
+        reopen Buzz first.
+      </p>
+      <div>
+        <Button
+          disabled={disabled || checking}
+          onClick={() => void setup.check(true)}
+        >
+          {checking ? "Checking Claude…" : "Check again"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ClaudeSignIn({
   setup,
   disabled,
@@ -437,7 +466,15 @@ export function createTabs({
         </span>
       );
     if (state.status.state !== "ready" || state.running)
-      return <ClaudeSignIn setup={setup} disabled={props.disabled} />;
+      return setup.windows ? (
+        <WindowsSetup
+          setup={setup}
+          checking={state.checking}
+          disabled={props.disabled}
+        />
+      ) : (
+        <ClaudeSignIn setup={setup} disabled={props.disabled} />
+      );
     return (
       <CreateModelChoices
         {...props}
@@ -653,6 +690,16 @@ export function createTabs({
     useEffect(() => () => saving?.abort(), [saving]);
     const status = state.status;
     const ready = status?.state === "ready" && !state.checking;
+    if (setup.windows && !ready) {
+      return (
+        <>
+          <WindowsSetup setup={setup} checking={state.checking} />
+          <ProviderDialogActions>
+            <Button onClick={onClose}>Close</Button>
+          </ProviderDialogActions>
+        </>
+      );
+    }
     const line =
       !status || state.checking
         ? "Checking Claude…"
@@ -762,7 +809,7 @@ export function createTabs({
           <p className="m-0 text-body-sm text-subtle">Claude is signed in.</p>
         )}
         {/* Kept through a routine check, so a paste or save goes on. */}
-        {status?.state === "ready" && (
+        {!setup.windows && status?.state === "ready" && (
           <div className="grid gap-2" aria-busy={saving ? true : undefined}>
             <Field
               label="Sign in for reviews"

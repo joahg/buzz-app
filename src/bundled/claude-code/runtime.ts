@@ -215,7 +215,7 @@ export class ClaudeRuntime {
   );
 
   constructor(
-    private readonly host: Pick<Host, "spawn">,
+    private readonly host: Pick<Host, "spawn" | "readFile">,
     /** What each agent's turns read of its community, while it can be read. */
     private readonly reads: (key: AgentKey) => AgentReads | undefined,
     /** The agent's `core` memory as the host keeps it (`Agents.core`). */
@@ -476,12 +476,26 @@ export class ClaudeRuntime {
       throw new Error(
         `This agent reads files only in a conversation on its execution target, not ${path}`,
       );
-    return readFile(
-      this.spawn,
+    return this.localFile(
       this.resolveConfig(agent.config).workspace,
       path,
       signal,
     );
+  }
+
+  private async localFile(
+    cwd: string,
+    path: string,
+    signal?: AbortSignal,
+    protection?: Parameters<typeof readFile>[4],
+  ) {
+    if (!protection && this.host.readFile) {
+      signal?.throwIfAborted();
+      const data = await this.host.readFile(path, { cwd });
+      signal?.throwIfAborted();
+      return data;
+    }
+    return readFile(this.spawn, cwd, path, signal, protection);
   }
 
   /** The models the agent's next turn can run on, with their effort levels.
@@ -1380,11 +1394,10 @@ export class ClaudeRuntime {
             read: (path) =>
               this.target
                 ? this.target.readFile(path, { cwd })
-                : readFile(
-                    this.spawn,
+                : this.localFile(
                     cwd,
                     path,
-                    undefined,
+                    signal,
                     handle.protection?.processProtection,
                   ),
             memories: (slug) => this.memories(agent, slug),

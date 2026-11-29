@@ -723,6 +723,13 @@ available rather than silently discarding it.
   depend on the type. Do not assume a provider is configured or signed in.
   Builderlab shows **Unavailable for this account** when signed in without
   remote-agent access. Manage its account in **Settings → Builderlab**.
+  On Windows, install Claude Code separately (2.1.169 or newer) and run
+  `claude auth login` in PowerShell with your Claude account. Restart Buzz
+  after installing so it can find `claude.exe` on PATH. Windows does not
+  support Claude protection, security reviews, or local transcript and usage
+  views. To continue from a phone or another device, use the same Buzz identity
+  and mention the existing agent in the same chat or thread. The Windows PC
+  must stay awake and online with Buzz running.
   On macOS, Claude security reviews need their own sign-in: run
   `claude setup-token` in Terminal and paste its token under **Sign in for
   reviews** in Claude's **Edit configuration**. Until it is saved, Claude

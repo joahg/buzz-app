@@ -51,8 +51,9 @@ const STEPS: Readonly<Record<string, string>> = {
 /** Starts `claude` and its other steps as steps of `claude.sh`, which the
  * manifest grants as `bash -c`; other processes start as declared. */
 export const withScript =
-  (spawn: Spawn): Spawn =>
+  (spawn: Spawn, windows = false): Spawn =>
   (id, options) => {
+    if (windows && id === "claude") return spawn("claude-windows", options);
     const step = STEPS[id];
     return step
       ? spawn("claude-sh", {
@@ -280,6 +281,7 @@ export class ClaudeSetup {
   constructor(
     private readonly spawn: Spawn | undefined,
     private readonly request?: Request,
+    readonly windows = false,
   ) {}
 
   snapshot = () => this.state;
@@ -400,6 +402,7 @@ export class ClaudeSetup {
    * without a copy is left without one: the download is large. */
   update(needed: boolean) {
     const spawn = this.spawn;
+    if (this.windows) return this.check();
     if (!spawn || this.state.running) return Promise.resolve();
     // Held from the first check: until it answers, there may be no copy.
     return this.hold(
@@ -416,6 +419,14 @@ export class ClaudeSetup {
    * one, so a mention sent meanwhile is answered rather than lost to a
    * missing copy. Once a copy is found, updating it holds nothing. */
   async installed(signal: AbortSignal) {
+    if (this.windows && this.spawn) {
+      const status = await abortable(checkClaude(this.spawn), signal);
+      if (status.state !== "ready")
+        throw new Error(
+          "Install or update Claude Code on Windows and run claude auth login with your Claude account. Then fully restart Buzz if you changed PATH.",
+        );
+      return;
+    }
     const found = () => {
       const status = this.state.status;
       return status !== undefined && status.state !== "missing";
@@ -461,7 +472,8 @@ export class ClaudeSetup {
    * Asked for by the person, it also retries a release that failed its test,
    * and shows only this step's output. */
   run(step: "install" | "login", asked = true) {
-    if (!this.spawn || this.state.running) return Promise.resolve();
+    if (this.windows || !this.spawn || this.state.running)
+      return Promise.resolve();
     const work = this.perform(this.spawn, step, asked);
     return step === "install" ? this.hold(work) : work;
   }

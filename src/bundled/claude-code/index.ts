@@ -22,26 +22,27 @@ const UPDATE_MS = 6 * 60 * 60_000;
 
 export const inject = ["agents", "host", "agentProtection"];
 export const apply: PluginModule["apply"] = (ctx) => {
-  // Only the desktop app can start `claude`, and setup and file uploads run
-  // `bash` and `base64`, which stock Windows lacks; no unusable type elsewhere.
-  if (!isTauri() || !/Mac|Linux/i.test(navigator.platform)) return;
+  const windows = /^Win/i.test(navigator.platform);
+  if (!isTauri() || (!windows && !/Mac|Linux/i.test(navigator.platform)))
+    return;
   const { agents, host } = ctx;
   const typeKey = `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/${TYPE_ID}`;
-  const spawn = host.spawn && withScript(host.spawn.bind(host));
+  const spawn = host.spawn && withScript(host.spawn.bind(host), windows);
   const readFile = host.readFile?.bind(host);
-  const setup = new ClaudeSetup(spawn, (input) => host.request(input));
-  ctx.agentProtection.registerModels({
-    label: "Claude",
-    models: async () =>
-      (await setup.catalog()).map((model) => ({
-        id: model.value,
-        label: model.displayName ?? model.value,
-      })),
-    complete: (model, prompt, signal) => setup.review(model, prompt, signal),
-  });
+  const setup = new ClaudeSetup(spawn, (input) => host.request(input), windows);
+  if (!windows)
+    ctx.agentProtection.registerModels({
+      label: "Claude",
+      models: async () =>
+        (await setup.catalog()).map((model) => ({
+          id: model.value,
+          label: model.displayName ?? model.value,
+        })),
+      complete: (model, prompt, signal) => setup.review(model, prompt, signal),
+    });
   const providerDefaults = new ClaudeDefaults(agents.storage);
   const runtime = new ClaudeRuntime(
-    spawn ? { spawn } : {},
+    { ...(spawn && { spawn }), ...(windows && readFile && { readFile }) },
     (key) => ownerReads(agents.relay(key), pubkeyOf(key)),
     (key, signal) => agents.core(key, signal),
     agents.storage,
@@ -120,7 +121,7 @@ export const apply: PluginModule["apply"] = (ctx) => {
     execution: true,
     hooks: { events: CLAUDE_HOOK_EVENTS },
     retire: (pubkey) => runtime.retire(pubkey),
-    protection: true,
+    ...(!windows && { protection: true as const }),
     title: "Claude",
     icon: ClaudeLogoIcon,
     description:
@@ -165,7 +166,8 @@ export const apply: PluginModule["apply"] = (ctx) => {
       ];
     },
     summary: (agent) => config(agent.config).model || "Claude",
-    ...(spawn &&
+    ...(!windows &&
+      spawn &&
       readFile && {
         usage: async (agent, { since, signal }) => {
           if (await agents.inspectExecution(agent.key))
@@ -186,7 +188,7 @@ export const apply: PluginModule["apply"] = (ctx) => {
       check: () => setup.check(),
       get attentionAction() {
         const state = setup.snapshot();
-        if (state.running) return undefined;
+        if (windows || state.running) return undefined;
         return state.status?.state === "missing" ||
           state.status?.state === "outdated"
           ? () => void setup.run("install")
@@ -227,12 +229,16 @@ export const apply: PluginModule["apply"] = (ctx) => {
         reconcilesConfig: true,
         component: SettingsTab,
       },
-      {
-        id: "activity",
-        title: "Activity",
-        role: "activity",
-        component: ActivityTab,
-      },
+      ...(!windows
+        ? [
+            {
+              id: "activity",
+              title: "Activity",
+              role: "activity" as const,
+              component: ActivityTab,
+            },
+          ]
+        : []),
     ],
     // A mention during the first download waits for it, within its deadline.
     ...claudeRun(runtime, async (signal, agent) => {

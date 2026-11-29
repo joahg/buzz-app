@@ -11,6 +11,7 @@
     "networkOrigins": ["https://downloads.claude.ai"],
     "files": true,
     "processes": [
+      { "id": "claude-windows", "program": "claude.exe" },
       {
         "id": "read-protected",
         "program": "buzz-agent-command",

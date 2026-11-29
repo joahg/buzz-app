@@ -205,6 +205,8 @@ function applied({
       };
     }
     // Buzz's launcher answers 127 when it has no copy.
+    if (name === "claude-windows" && !available)
+      throw new Error("Could not start claude.exe");
     const missing = name === "claude" && args === "--version" && !available;
     const streaming = args.includes("--input-format stream-json");
     let kill: () => void = () => undefined;
@@ -842,14 +844,52 @@ it("is an agent type on the desktop app", () => {
   ]);
 });
 
-it("registers only where setup's bash and base64 exist", () => {
+it("registers on desktop only, without protected Claude on Windows", () => {
   vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
   expect(applied().type).toBeDefined();
   vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
-  expect(applied().type).toBeUndefined();
+  expect(installed().type.protection).toBeUndefined();
   vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   desktop.tauri = false;
   expect(applied().type).toBeUndefined();
+});
+
+it("guides Windows users through external setup without starting a Unix installer", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  const { type, spawn } = installed({ available: false });
+  const Setup = providerSetup(type);
+  render(<Setup onClose={vi.fn()} />);
+  expect(await screen.findByText("claude auth login")).toBeVisible();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Check again" }),
+  );
+  expect(spawn.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(spawn.mock.calls.every(([id]) => id === "claude-windows")).toBe(true);
+  expect(screen.queryByRole("button", { name: "Install Claude" })).toBeNull();
+});
+
+it("checks native Claude's sign-in and discovers models on Windows", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  const { type, spawn } = installed();
+  const Setup = providerSetup(type);
+  render(<Setup onClose={vi.fn()} />);
+  expect(await screen.findByText("Claude is signed in.")).toBeVisible();
+  await waitFor(() =>
+    expect(spawn.mock.calls).toContainEqual([
+      "claude-windows",
+      expect.objectContaining({
+        args: expect.arrayContaining(["--safe-mode", "stream-json"]),
+      }),
+    ]),
+  );
+  expect(spawn.mock.calls).toContainEqual([
+    "claude-windows",
+    expect.objectContaining({
+      args: ["auth", "status", "--json"],
+      env: expect.objectContaining({ ANTHROPIC_API_KEY: null }),
+    }),
+  ]);
+  expect(screen.queryByLabelText("Sign in for reviews")).toBeNull();
 });
 
 it("keeps provider readiness quiet and agent sessions out of Settings", async () => {
